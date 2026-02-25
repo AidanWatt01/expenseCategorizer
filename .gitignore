@@ -1,0 +1,13 @@
+# Build outputs
+bin/
+obj/
+
+# Database + model artifacts
+*.db
+*.db-journal
+models/
+
+# User-specific
+.vs/
+*.user
+*.suo

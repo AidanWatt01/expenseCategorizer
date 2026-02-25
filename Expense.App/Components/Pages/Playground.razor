@@ -1,0 +1,101 @@
+@page "/playground"
+
+<PageTitle>Prediction Playground</PageTitle>
+
+<h1>Try a Prediction</h1>
+<p class="hint">Type a transaction and see how the active model would categorize it.</p>
+
+<div class="panel">
+    <div class="grid two">
+        <div class="form-row">
+            <label>Transaction Description</label>
+            <input @bind="_description" placeholder="Merchant or transaction memo" />
+        </div>
+        <div class="form-row">
+            <label>Transaction Amount</label>
+            <input type="number" step="0.01" @bind="_amount" />
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="action-btn" @onclick="PredictAsync" disabled="@_busy">Get Prediction</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice error">@_error</div>
+    }
+</div>
+
+<section class="panel">
+    <h2>What should I do next?</h2>
+    <p class="hint">Use this to spot tricky descriptions, then label similar real transactions in the review queue.</p>
+    <a class="action-btn" href="/transactions">Go To Review Queue</a>
+</section>
+
+@if (_result is not null)
+{
+    <section class="panel">
+        <h2>Prediction</h2>
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <h3>Predicted Category</h3>
+                <p>@_result.PredictedCategory</p>
+            </div>
+            <div class="kpi-card">
+                <h3>Confidence</h3>
+                <p>@_result.Confidence.ToString("P2")</p>
+            </div>
+        </div>
+
+        <h3>Top 3 Probabilities</h3>
+        <div class="probability-list">
+            @foreach (var item in _result.TopProbabilities)
+            {
+                <div class="probability-row">
+                    <span>@item.Category</span>
+                    <strong>@item.Probability.ToString("P1")</strong>
+                    <div class="bar-track">
+                        <div class="bar-fill" style="width:@(Math.Round(item.Probability * 100, 2).ToString(CultureInfo.InvariantCulture))%"></div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private string _description = "Starbucks Coffee";
+    private decimal _amount = 7.95m;
+    private PredictionResult? _result;
+    private bool _busy;
+    private string? _error;
+
+    private async Task PredictAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_description))
+        {
+            _error = "Description is required.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            _result = await ApiClient.PredictAsync(_description.Trim(), (float)_amount);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _result = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

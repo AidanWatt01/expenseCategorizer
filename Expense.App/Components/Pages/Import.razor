@@ -1,0 +1,167 @@
+@page "/import"
+
+<PageTitle>Import Transactions</PageTitle>
+
+<h1>Import Transactions</h1>
+
+<div class="panel">
+    <div class="form-row">
+        <label for="csv-file">CSV File</label>
+        <InputFile id="csv-file" OnChange="OnFileChanged" accept=".csv" />
+    </div>
+
+    <p class="hint">Upload your bank CSV. We automatically detect the date, description, and amount columns.</p>
+
+    <div class="actions">
+        <button class="action-btn" disabled="@(_selectedFile is null || _busy)" @onclick="PreviewAsync">Preview</button>
+        <button class="action-btn" disabled="@(_selectedFile is null || _busy)" @onclick="ImportAsync">Import</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="notice">@_statusMessage</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice error">@_error</div>
+    }
+</div>
+
+@if (_preview is not null)
+{
+    <section class="panel">
+        <h2>Preview (first @(_preview.Rows.Count) rows)</h2>
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        @foreach (var header in _preview.Headers)
+                        {
+                            <th>@header</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _preview.Rows)
+                    {
+                        <tr>
+                            @foreach (var header in _preview.Headers)
+                            {
+                                <td>@(row.TryGetValue(header, out var value) ? value : string.Empty)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@if (_lastImportResult is not null && _lastImportResult.ImportedCount > 0)
+{
+    <section class="panel">
+        <h2>What should I do next?</h2>
+        <p class="hint">Review uncategorized transactions and confirm suggested categories.</p>
+        <a class="action-btn" href="/transactions">Go To Review Queue</a>
+    </section>
+}
+
+@code {
+    private const long MaxFileSize = 20 * 1024 * 1024;
+
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private IBrowserFile? _selectedFile;
+    private CsvPreviewResponse? _preview;
+    private ImportResultResponse? _lastImportResult;
+    private bool _busy;
+    private string? _statusMessage;
+    private string? _error;
+
+    private void OnFileChanged(InputFileChangeEventArgs args)
+    {
+        _selectedFile = args.FileCount == 0 ? null : args.File;
+        _preview = null;
+        _lastImportResult = null;
+        _statusMessage = _selectedFile is null ? null : $"Selected: {_selectedFile.Name} ({_selectedFile.Size / 1024:N0} KB)";
+        _error = null;
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (_selectedFile is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _statusMessage = "Loading preview...";
+        _error = null;
+
+        try
+        {
+            await using var stream = _selectedFile.OpenReadStream(MaxFileSize);
+            _preview = await ApiClient.PreviewCsvAsync(stream, _selectedFile.Name);
+            _statusMessage = $"Preview ready: {_preview.Rows.Count} rows shown.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _statusMessage = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_selectedFile is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _statusMessage = "Importing your transactions...";
+        _error = null;
+
+        try
+        {
+            await using var stream = _selectedFile.OpenReadStream(MaxFileSize);
+            var result = await ApiClient.ImportCsvAsync(stream, _selectedFile.Name);
+            _lastImportResult = result;
+
+            _statusMessage = $"Done. Imported {result.ImportedCount} transactions, skipped {result.SkippedCount}.";
+
+            if (result.TopSkipReasons.Count > 0)
+            {
+                var diagnostics = string.Join(", ", result.TopSkipReasons.Select(x => $"{ToFriendlyReason(x.Reason)}: {x.Count}"));
+                _statusMessage = $"{_statusMessage} Top skip reasons: {diagnostics}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _statusMessage = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string ToFriendlyReason(string reason)
+    {
+        return reason switch
+        {
+            "missing_date" => "missing date",
+            "missing_description" => "missing description",
+            "missing_amount" => "missing amount",
+            "invalid_date" => "invalid date",
+            "invalid_amount" => "invalid amount",
+            _ => reason.Replace('_', ' ')
+        };
+    }
+}

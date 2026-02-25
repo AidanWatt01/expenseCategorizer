@@ -1,0 +1,276 @@
+@page "/training"
+
+<PageTitle>Training & Models</PageTitle>
+
+<h1>Train Categories</h1>
+<p class="hint">After labeling enough transactions, train a new model and compare versions.</p>
+
+<div class="panel">
+    <div class="actions">
+        <button class="action-btn" @onclick="TrainAsync" disabled="@_busy">Train New Model</button>
+        <button class="action-btn ghost" @onclick="LoadAsync" disabled="@_busy">Refresh</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="notice">@_statusMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice error">@_error</div>
+    }
+
+    <div class="kpi-grid">
+        <section class="kpi-card">
+            <h3>Categorized Rows</h3>
+            <p>@(_metrics?.LabeledTransactionCount ?? 0)</p>
+        </section>
+        <section class="kpi-card">
+            <h3>Overall Accuracy</h3>
+            <p>@(_metrics?.LatestModel?.MicroAccuracy.ToString("P2") ?? "-")</p>
+        </section>
+        <section class="kpi-card">
+            <h3>Balanced Accuracy</h3>
+            <p>@(_metrics?.LatestModel?.MacroAccuracy.ToString("P2") ?? "-")</p>
+        </section>
+        <section class="kpi-card">
+            <h3>Error Score (Lower Better)</h3>
+            <p>@(_metrics?.LatestModel?.LogLoss.ToString("F4") ?? "-")</p>
+        </section>
+    </div>
+</div>
+
+<section class="panel">
+    <h2>What should I do next?</h2>
+    @if ((_metrics?.LabeledTransactionCount ?? 0) < 25)
+    {
+        <p class="hint">Label more transactions first so the model can learn stronger category patterns.</p>
+        <a class="action-btn" href="/transactions">Label More Transactions</a>
+    }
+    else
+    {
+        <p class="hint">Train a model, then return to review queue and run auto-categorize for uncategorized rows.</p>
+        <a class="action-btn" href="/transactions">Go To Review Queue</a>
+    }
+</section>
+
+@if (_latestTraining is not null)
+{
+    <section class="panel">
+        <h2>Latest Training Result</h2>
+        <p>Version <strong>@_latestTraining.Version</strong> trained at @_latestTraining.TrainedAt.ToLocalTime().ToString("g")</p>
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        <th>Actual \ Predicted</th>
+                        @foreach (var predicted in _confusionColumns)
+                        {
+                            <th>@predicted</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _latestTraining.ConfusionMatrix)
+                    {
+                        <tr>
+                            <td><strong>@row.ActualCategory</strong></td>
+                            @foreach (var predicted in _confusionColumns)
+                            {
+                                <td>@(row.Predictions.TryGetValue(predicted, out var count) ? count : 0)</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+<section class="panel">
+    <h2>Saved Models</h2>
+    <div class="table-wrap">
+        <table class="data-table compact">
+            <thead>
+                <tr>
+                    <th>Version</th>
+                    <th>Trained At</th>
+                    <th>Rows</th>
+                    <th>Categories</th>
+                    <th>Micro</th>
+                    <th>Macro</th>
+                    <th>LogLoss</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_versions.Count == 0)
+                {
+                    <tr><td colspan="9">No models trained yet.</td></tr>
+                }
+                else
+                {
+                    @foreach (var version in _versions)
+                    {
+                        <tr>
+                            <td>@version.Version</td>
+                            <td>@version.TrainedAt.ToLocalTime().ToString("g")</td>
+                            <td>@version.TrainingRowCount</td>
+                            <td>@version.CategoryCount</td>
+                            <td>@version.MicroAccuracy.ToString("P2")</td>
+                            <td>@version.MacroAccuracy.ToString("P2")</td>
+                            <td>@version.LogLoss.ToString("F4")</td>
+                            <td>
+                                @if (version.IsActive)
+                                {
+                                    <span class="status confirmed">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="status unlabeled">Inactive</span>
+                                }
+                            </td>
+                            <td>
+                                <button class="mini-btn" disabled="@(version.IsActive || _busy)" @onclick="() => ActivateAsync(version.Id)">Use This Model</button>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Model Quality by Category</h2>
+    @if (_categoryQuality.Count == 0)
+    {
+        <p>No category-level quality data yet. Run auto-categorize and confirm labels to populate this view.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th>Support</th>
+                        <th>Precision</th>
+                        <th>Recall</th>
+                        <th>F1</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _categoryQuality)
+                    {
+                        <tr>
+                            <td>@item.Category</td>
+                            <td>@item.Support</td>
+                            <td>@item.Precision.ToString("P1")</td>
+                            <td>@item.Recall.ToString("P1")</td>
+                            <td>@item.F1Score.ToString("P1")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private readonly List<ModelVersionResponse> _versions = [];
+    private readonly List<CategoryQualityResponse> _categoryQuality = [];
+    private LatestModelMetricsResponse? _metrics;
+    private TrainModelResponse? _latestTraining;
+    private readonly List<string> _confusionColumns = [];
+    private bool _busy;
+    private string? _statusMessage;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            _metrics = await ApiClient.GetModelMetricsAsync();
+            var versions = await ApiClient.GetModelVersionsAsync();
+            var categoryQuality = await ApiClient.GetCategoryQualityAsync();
+
+            _versions.Clear();
+            _versions.AddRange(versions.OrderByDescending(v => v.TrainedAt));
+
+            _categoryQuality.Clear();
+            _categoryQuality.AddRange(categoryQuality
+                .OrderByDescending(x => x.Support)
+                .ThenBy(x => x.Category, StringComparer.OrdinalIgnoreCase));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task TrainAsync()
+    {
+        _busy = true;
+        _error = null;
+        _statusMessage = "Training model...";
+
+        try
+        {
+            _latestTraining = await ApiClient.TrainModelAsync();
+            _confusionColumns.Clear();
+            _confusionColumns.AddRange(_latestTraining.ConfusionMatrix
+                .SelectMany(row => row.Predictions.Keys)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+
+            _statusMessage = $"Training complete. Model version {_latestTraining.Version} is ready.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _statusMessage = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ActivateAsync(int modelId)
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            await ApiClient.ActivateModelAsync(modelId);
+            _statusMessage = $"Model #{modelId} is now active.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

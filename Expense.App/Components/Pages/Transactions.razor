@@ -1,0 +1,789 @@
+@page "/transactions"
+
+<PageTitle>Transactions</PageTitle>
+
+<h1>Review Transactions</h1>
+
+<div class="panel">
+    <div class="queue-tabs" role="tablist" aria-label="Transaction queues">
+        <button class="queue-tab @(IsQueue("all") ? "active" : string.Empty)" @onclick="SetAllQueueAsync">All Transactions</button>
+        <button class="queue-tab @(IsQueue("unlabeled") ? "active" : string.Empty)" @onclick="SetUnlabeledQueueAsync">Needs Category</button>
+        <button class="queue-tab @(IsQueue("uncertain") ? "active" : string.Empty)" @onclick="SetUncertainQueueAsync">Uncertain Predictions</button>
+        <button class="queue-tab @(IsQueue("low") ? "active" : string.Empty)" @onclick="SetLowQueueAsync">Low Confidence</button>
+    </div>
+
+    <p class="hint">Tip: type in search, choose a queue, then use one-click actions to categorize quickly.</p>
+
+    <div class="grid three">
+        <div class="form-row">
+            <label>Search</label>
+            <input value="@_search" @oninput="OnSearchInputAsync" placeholder="Merchant or memo" />
+        </div>
+        <div class="form-row">
+            <label>Category</label>
+            <select value="@(_categoryFilter ?? string.Empty)" @onchange="OnCategoryChangedAsync">
+                <option value="">All categories</option>
+                @foreach (var category in _knownCategories)
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+        </div>
+        <div class="form-row">
+            <label>Page size</label>
+            <select value="@_pageSize" @onchange="OnPageSizeChangedAsync">
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="grid three">
+        <div class="form-row">
+            <label>Low-confidence threshold</label>
+            <input type="number" min="0" max="1" step="0.01" value="@_minScore" @onchange="OnThresholdChangedAsync" disabled="@(!IsQueue("low"))" />
+        </div>
+        <div class="form-row">
+            <label>Uncertain range (min to max)</label>
+            <div class="inline-edit">
+                <input type="number" min="0" max="1" step="0.01" value="@_uncertainMinScore" @onchange="OnUncertainMinChangedAsync" disabled="@(!IsQueue("uncertain"))" />
+                <input type="number" min="0" max="1" step="0.01" value="@_uncertainMaxScore" @onchange="OnUncertainMaxChangedAsync" disabled="@(!IsQueue("uncertain"))" />
+            </div>
+        </div>
+        <div class="form-row">
+            <label>Edited by (optional)</label>
+            <input @bind="_changedBy" placeholder="Your name" />
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="action-btn ghost" @onclick="PredictMissingAsync" disabled="@_busy">Run Auto-Categorize</button>
+        <button class="action-btn ghost" @onclick="AcceptSuggestionsOnPageAsync" disabled="@(_busy || VisibleSuggestedIds.Count == 0)">Accept Suggestions (@VisibleSuggestedIds.Count)</button>
+        <a class="action-btn ghost" href="@ApiClient.GetExportCategorizedCsvUrl(includeUncategorized: false)" target="_blank" rel="noopener noreferrer">Export Categorized CSV</a>
+        <button class="action-btn ghost" @onclick="UndoLastActionAsync" disabled="@(_busy || _undoActionGroups.Count == 0)">Undo Last Action</button>
+        <button class="action-btn ghost" @onclick="ClearFiltersAsync" disabled="@_busy">Reset Filters</button>
+    </div>
+
+    @if (_undoActionGroups.Count > 0)
+    {
+        <div class="notice">
+            Undo is available for your latest label updates.
+        </div>
+    }
+
+    @if (QuickCategories.Count > 0)
+    {
+        <div class="chip-row">
+            <span class="muted">Quick categories:</span>
+            @foreach (var quickCategory in QuickCategories)
+            {
+                <button class="chip-btn" @onclick="() => ApplyQuickBulkCategoryAsync(quickCategory)" disabled="@(_busy || _selectedIds.Count == 0)">@quickCategory</button>
+            }
+        </div>
+    }
+
+    @if (_selectedIds.Count > 0)
+    {
+        <div class="selection-bar">
+            <strong>@_selectedIds.Count selected</strong>
+            <div class="selection-actions">
+                <button class="action-btn ghost" @onclick="SelectVisibleRows" disabled="@_busy">Select Visible</button>
+                <button class="action-btn ghost" @onclick="ClearSelection" disabled="@_busy">Clear Selection</button>
+            </div>
+            <input @bind="_bulkCategory" @onkeydown="HandleBulkCategoryKeyDownAsync" list="category-options" placeholder="Type category and press Enter" />
+            <button class="action-btn" @onclick="BulkLabelAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_bulkCategory))">Set Category</button>
+            <button class="action-btn ghost" @onclick="BulkConfirmAsync" disabled="@_busy">Confirm Selected</button>
+        </div>
+    }
+
+    <datalist id="category-options">
+        @foreach (var category in _knownCategories)
+        {
+            <option value="@category"></option>
+        }
+    </datalist>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="notice">@_statusMessage</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice error">@_error</div>
+    }
+</div>
+
+@if (_totalCount > 0)
+{
+    <section class="panel">
+        <h2>What should I do next?</h2>
+        @if (VisibleUnlabeledCount > 0)
+        {
+            <p class="hint">Keep reviewing uncategorized or uncertain rows to improve model quality.</p>
+            <button class="action-btn" @onclick="SetUnlabeledQueueAsync">Review Needs Category Queue</button>
+        }
+        else
+        {
+            <p class="hint">You are caught up on this page. Train a new model to apply your latest labels.</p>
+            <a class="action-btn" href="/training">Go Train Model</a>
+        }
+    </section>
+}
+
+<div class="kpi-grid">
+    <section class="kpi-card">
+        <h3>Total Results</h3>
+        <p>@_totalCount</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Visible Unlabeled</h3>
+        <p>@VisibleUnlabeledCount</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Visible Suggested</h3>
+        <p>@VisibleSuggestedCount</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Visible Confirmed</h3>
+        <p>@VisibleConfirmedCount</p>
+    </section>
+</div>
+
+<div class="panel table-panel">
+    <div class="table-summary">
+        <p>Showing @(_transactions.Count) of @_totalCount rows</p>
+        <div class="pagination">
+            <button class="action-btn ghost" disabled="@(_busy || _page <= 1)" @onclick="PreviousPageAsync">Previous</button>
+            <span>Page @_page</span>
+            <button class="action-btn ghost" disabled="@(_busy || _page * _pageSize >= _totalCount)" @onclick="NextPageAsync">Next</button>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>
+                        <input type="checkbox" checked="@AreAllVisibleSelected()" @onchange="ToggleSelectAll" />
+                    </th>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th>Amount</th>
+                    <th>Suggestion</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_transactions.Count == 0)
+                {
+                    <tr>
+                        <td colspan="8">No rows match the current queue and filters.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var transaction in _transactions)
+                    {
+                        <tr>
+                            <td>
+                                <input type="checkbox" checked="@_selectedIds.Contains(transaction.Id)" @onchange="(args) => ToggleSelected(transaction.Id, args.Value)" />
+                            </td>
+                            <td>@transaction.Date.ToString("yyyy-MM-dd")</td>
+                            <td>
+                                <div class="description-cell">
+                                    <strong>@transaction.Description</strong>
+                                </div>
+                            </td>
+                            <td class="amount">@transaction.Amount.ToString("C")</td>
+                            <td>
+                                @if (string.IsNullOrWhiteSpace(transaction.PredictedCategory))
+                                {
+                                    <span>-</span>
+                                }
+                                else
+                                {
+                                    <div class="prediction-cell">
+                                        <span>@transaction.PredictedCategory</span>
+                                        <span>@(transaction.Confidence?.ToString("P1") ?? "-")</span>
+                                        <div class="bar-track confidence-track">
+                                            <div class="bar-fill @ConfidenceCss(transaction.Confidence)" style="width:@ConfidenceWidth(transaction.Confidence)"></div>
+                                        </div>
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <div class="inline-edit">
+                                    <input @bind="_rowCategoryDraft[transaction.Id]" list="category-options" placeholder="Type + Enter" @onkeydown="(args) => HandleRowCategoryKeyDownAsync(transaction.Id, args)" />
+                                    <button class="mini-btn" @onclick="() => SaveRowLabelAsync(transaction.Id)">Save</button>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="status @CssForStatus(transaction.Status)">@transaction.Status</span>
+                            </td>
+                            <td>
+                                <div class="row-actions">
+                                    <button class="mini-btn ghost"
+                                            disabled="@(!CanAcceptSuggestion(transaction))"
+                                            @onclick="() => ConfirmSuggestionAsync(transaction)">
+                                        Accept
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private readonly List<TransactionResponse> _transactions = [];
+    private readonly HashSet<int> _selectedIds = [];
+    private readonly Dictionary<int, string> _rowCategoryDraft = [];
+    private readonly SortedSet<string> _knownCategories = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _categoryUsage = new(StringComparer.OrdinalIgnoreCase);
+
+    private CancellationTokenSource? _searchDebounceCts;
+
+    private bool _busy;
+    private string _queueMode = "unlabeled";
+    private double _minScore = 0.55;
+    private double _uncertainMinScore = 0.35;
+    private double _uncertainMaxScore = 0.75;
+    private string _search = string.Empty;
+    private string? _categoryFilter;
+    private string _bulkCategory = string.Empty;
+    private string _changedBy = string.Empty;
+    private string? _statusMessage;
+    private string? _error;
+    private int _page = 1;
+    private int _pageSize = 100;
+    private int _totalCount;
+    private readonly Stack<string> _undoActionGroups = new();
+
+    private int VisibleUnlabeledCount => _transactions.Count(t => string.Equals(t.Status, "Unlabeled", StringComparison.OrdinalIgnoreCase));
+    private int VisibleSuggestedCount => _transactions.Count(t => string.Equals(t.Status, "Model Suggested", StringComparison.OrdinalIgnoreCase));
+    private int VisibleConfirmedCount => _transactions.Count(t => string.Equals(t.Status, "Confirmed", StringComparison.OrdinalIgnoreCase));
+
+    private List<int> VisibleSuggestedIds => _transactions
+        .Where(t => string.Equals(t.Status, "Model Suggested", StringComparison.OrdinalIgnoreCase))
+        .Select(t => t.Id)
+        .ToList();
+
+    private IReadOnlyList<string> QuickCategories => _categoryUsage
+        .OrderByDescending(x => x.Value)
+        .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+        .Select(x => x.Key)
+        .Take(8)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTransactionsAsync();
+    }
+
+    private bool IsQueue(string key) => string.Equals(_queueMode, key, StringComparison.OrdinalIgnoreCase);
+
+    private Task SetAllQueueAsync() => SetQueueAsync("all");
+
+    private Task SetUnlabeledQueueAsync() => SetQueueAsync("unlabeled");
+
+    private Task SetUncertainQueueAsync() => SetQueueAsync("uncertain");
+
+    private Task SetLowQueueAsync() => SetQueueAsync("low");
+
+    private async Task SetQueueAsync(string key)
+    {
+        if (IsQueue(key))
+        {
+            return;
+        }
+
+        _queueMode = key;
+        _page = 1;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task OnSearchInputAsync(ChangeEventArgs args)
+    {
+        _search = args.Value?.ToString() ?? string.Empty;
+        _page = 1;
+
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = new CancellationTokenSource();
+
+        try
+        {
+            await Task.Delay(350, _searchDebounceCts.Token);
+            await LoadTransactionsAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // Ignore rapid typing cancellations.
+        }
+    }
+
+    private async Task OnCategoryChangedAsync(ChangeEventArgs args)
+    {
+        _categoryFilter = string.IsNullOrWhiteSpace(args.Value?.ToString()) ? null : args.Value?.ToString();
+        _page = 1;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task OnPageSizeChangedAsync(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var size))
+        {
+            _pageSize = Math.Clamp(size, 1, 500);
+        }
+
+        _page = 1;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task OnThresholdChangedAsync(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), out var threshold))
+        {
+            _minScore = Math.Clamp(threshold, 0d, 1d);
+        }
+
+        if (IsQueue("low"))
+        {
+            _page = 1;
+            await LoadTransactionsAsync();
+        }
+    }
+
+    private async Task OnUncertainMinChangedAsync(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), out var threshold))
+        {
+            _uncertainMinScore = Math.Clamp(threshold, 0d, 1d);
+        }
+
+        if (IsQueue("uncertain"))
+        {
+            _page = 1;
+            await LoadTransactionsAsync();
+        }
+    }
+
+    private async Task OnUncertainMaxChangedAsync(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), out var threshold))
+        {
+            _uncertainMaxScore = Math.Clamp(threshold, 0d, 1d);
+        }
+
+        if (IsQueue("uncertain"))
+        {
+            _page = 1;
+            await LoadTransactionsAsync();
+        }
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        _search = string.Empty;
+        _categoryFilter = null;
+        _minScore = 0.55;
+        _uncertainMinScore = 0.35;
+        _uncertainMaxScore = 0.75;
+        _queueMode = "unlabeled";
+        _page = 1;
+        _selectedIds.Clear();
+        await LoadTransactionsAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        _page++;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_page <= 1)
+        {
+            return;
+        }
+
+        _page--;
+        await LoadTransactionsAsync();
+    }
+
+    private async Task LoadTransactionsAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var filter = _queueMode switch
+            {
+                "low" => "low-confidence",
+                "uncertain" => "uncertain",
+                "unlabeled" => "unlabeled",
+                _ => null
+            };
+
+            double? minScore = _queueMode switch
+            {
+                "low" => _minScore,
+                "uncertain" => _uncertainMinScore,
+                _ => null
+            };
+
+            double? maxScore = IsQueue("uncertain") ? _uncertainMaxScore : null;
+            var searchTerm = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim();
+
+            var response = await ApiClient.GetTransactionsAsync(
+                filter,
+                minScore,
+                maxScore,
+                _categoryFilter,
+                searchTerm,
+                _page,
+                _pageSize);
+
+            _transactions.Clear();
+            _transactions.AddRange(response.Items);
+            _totalCount = response.TotalCount;
+            _selectedIds.Clear();
+
+            foreach (var transaction in _transactions)
+            {
+                _rowCategoryDraft[transaction.Id] = transaction.FinalCategory ?? transaction.PredictedCategory ?? string.Empty;
+
+                RegisterCategory(transaction.FinalCategory);
+                RegisterCategory(transaction.PredictedCategory);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void RegisterCategory(string? category)
+    {
+        if (string.IsNullOrWhiteSpace(category))
+        {
+            return;
+        }
+
+        _knownCategories.Add(category);
+        _categoryUsage[category] = _categoryUsage.TryGetValue(category, out var count) ? count + 1 : 1;
+    }
+
+    private async Task SaveRowLabelAsync(int transactionId)
+    {
+        if (!_rowCategoryDraft.TryGetValue(transactionId, out var category) || string.IsNullOrWhiteSpace(category))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var cleanCategory = category.Trim();
+            var result = await ApiClient.LabelTransactionAsync(transactionId, cleanCategory, ResolveChangedBy());
+            TrackUndoAction(result.ActionGroupId);
+            _statusMessage = $"Saved category '{cleanCategory}' for transaction {transactionId}.";
+            RegisterCategory(cleanCategory);
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task HandleRowCategoryKeyDownAsync(int transactionId, KeyboardEventArgs args)
+    {
+        if (!string.Equals(args.Key, "Enter", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await SaveRowLabelAsync(transactionId);
+    }
+
+    private async Task HandleBulkCategoryKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (!string.Equals(args.Key, "Enter", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await BulkLabelAsync();
+    }
+
+    private async Task ConfirmSuggestionAsync(TransactionResponse transaction)
+    {
+        if (string.IsNullOrWhiteSpace(transaction.PredictedCategory))
+        {
+            return;
+        }
+
+        _rowCategoryDraft[transaction.Id] = transaction.PredictedCategory;
+        await SaveRowLabelAsync(transaction.Id);
+    }
+
+    private bool CanAcceptSuggestion(TransactionResponse transaction)
+    {
+        return !_busy &&
+               !string.IsNullOrWhiteSpace(transaction.PredictedCategory) &&
+               !string.Equals(transaction.Status, "Confirmed", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task AcceptSuggestionsOnPageAsync()
+    {
+        var ids = VisibleSuggestedIds;
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await ApiClient.BulkConfirmAsync(ids, ResolveChangedBy());
+            TrackUndoAction(result.ActionGroupId);
+            _statusMessage = $"Accepted {result.UpdatedCount} suggestions on this page.";
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyQuickBulkCategoryAsync(string category)
+    {
+        _bulkCategory = category;
+        await BulkLabelAsync();
+    }
+
+    private async Task BulkLabelAsync()
+    {
+        if (_selectedIds.Count == 0 || string.IsNullOrWhiteSpace(_bulkCategory))
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var category = _bulkCategory.Trim();
+            var result = await ApiClient.BulkLabelAsync(_selectedIds.ToList(), category, ResolveChangedBy());
+            TrackUndoAction(result.ActionGroupId);
+            _statusMessage = $"Updated {result.UpdatedCount} selected rows to '{category}'.";
+            RegisterCategory(category);
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task BulkConfirmAsync()
+    {
+        if (_selectedIds.Count == 0)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await ApiClient.BulkConfirmAsync(_selectedIds.ToList(), ResolveChangedBy());
+            TrackUndoAction(result.ActionGroupId);
+            _statusMessage = $"Confirmed {result.UpdatedCount} selected rows.";
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PredictMissingAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var result = await ApiClient.PredictMissingAsync();
+            _statusMessage = $"Auto-categorized {result.PredictedCount} uncategorized rows.";
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task UndoLastActionAsync()
+    {
+        if (_undoActionGroups.Count == 0)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var actionGroupId = _undoActionGroups.Pop();
+
+        try
+        {
+            var result = await ApiClient.UndoActionAsync(actionGroupId, ResolveChangedBy());
+            _statusMessage = $"Undid {result.UpdatedCount} recent changes.";
+            await LoadTransactionsAsync();
+        }
+        catch (Exception ex)
+        {
+            _undoActionGroups.Push(actionGroupId);
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void TrackUndoAction(string? actionGroupId)
+    {
+        if (string.IsNullOrWhiteSpace(actionGroupId))
+        {
+            return;
+        }
+
+        _undoActionGroups.Push(actionGroupId);
+    }
+
+    private string ResolveChangedBy()
+    {
+        return string.IsNullOrWhiteSpace(_changedBy) ? "user" : _changedBy.Trim();
+    }
+
+    private void SelectVisibleRows()
+    {
+        foreach (var transaction in _transactions)
+        {
+            _selectedIds.Add(transaction.Id);
+        }
+    }
+
+    private void ClearSelection()
+    {
+        _selectedIds.Clear();
+    }
+
+    private bool AreAllVisibleSelected()
+    {
+        return _transactions.Count > 0 && _transactions.All(transaction => _selectedIds.Contains(transaction.Id));
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs args)
+    {
+        var selected = args.Value is true || args.Value?.ToString()?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+        if (selected)
+        {
+            SelectVisibleRows();
+            return;
+        }
+
+        foreach (var transaction in _transactions)
+        {
+            _selectedIds.Remove(transaction.Id);
+        }
+    }
+
+    private void ToggleSelected(int transactionId, object? raw)
+    {
+        var selected = raw is true || raw?.ToString()?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+        if (selected)
+        {
+            _selectedIds.Add(transactionId);
+            return;
+        }
+
+        _selectedIds.Remove(transactionId);
+    }
+
+    private static string CssForStatus(string status)
+    {
+        return status switch
+        {
+            "Confirmed" => "confirmed",
+            "Model Suggested" => "suggested",
+            _ => "unlabeled"
+        };
+    }
+
+    private static string ConfidenceWidth(float? confidence)
+    {
+        var value = confidence ?? 0f;
+        var percentage = Math.Clamp(value * 100f, 2f, 100f);
+        return $"{percentage:F0}%";
+    }
+
+    private static string ConfidenceCss(float? confidence)
+    {
+        var value = confidence ?? 0f;
+        if (value >= 0.8f)
+        {
+            return "confidence-high";
+        }
+
+        if (value >= 0.55f)
+        {
+            return "confidence-mid";
+        }
+
+        return "confidence-low";
+    }
+}

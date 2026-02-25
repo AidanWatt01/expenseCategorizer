@@ -1,0 +1,111 @@
+:root {
+    --ink-strong: #13262f;
+    --ink-muted: #445d67;
+    --bg-shell: #f4f6f2;
+    --bg-panel: #ffffff;
+    --line-soft: #d6dfd8;
+    --accent: #e07a2f;
+    --accent-2: #1f7a8c;
+    --danger: #bf3f4b;
+}
+
+.page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    background: radial-gradient(circle at 80% 10%, #fff5e9 0%, rgba(255, 245, 233, 0) 50%), var(--bg-shell);
+}
+
+main {
+    flex: 1;
+}
+
+.sidebar {
+    background: linear-gradient(180deg, #103a46 0%, #0b2530 100%);
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.top-row {
+    background: rgba(255, 255, 255, 0.92);
+    border-bottom: 1px solid var(--line-soft);
+    justify-content: flex-start;
+    min-height: 3.9rem;
+    display: flex;
+    align-items: center;
+    backdrop-filter: blur(4px);
+}
+
+.breadcrumb {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--ink-strong);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+.breadcrumb-sub {
+    margin: 0.12rem 0 0;
+    color: var(--ink-muted);
+    font-size: 0.82rem;
+}
+
+@media (max-width: 640.98px) {
+    .top-row {
+        justify-content: center;
+    }
+
+    .breadcrumb {
+        font-size: 0.75rem;
+    }
+
+    .breadcrumb-sub {
+        font-size: 0.72rem;
+    }
+}
+
+@media (min-width: 641px) {
+    .page {
+        flex-direction: row;
+    }
+
+    .sidebar {
+        width: 255px;
+        min-height: 100vh;
+        position: sticky;
+        top: 0;
+    }
+
+    .top-row {
+        position: sticky;
+        top: 0;
+        z-index: 4;
+    }
+
+    .top-row,
+    article {
+        padding-left: 2rem !important;
+        padding-right: 2rem !important;
+    }
+}
+
+#blazor-error-ui {
+    background: #ffe8e8;
+    border-top: 1px solid #f0b3b3;
+    color: #651818;
+    bottom: 0;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.8rem;
+    top: 0.6rem;
+}

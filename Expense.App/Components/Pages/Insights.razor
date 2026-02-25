@@ -1,0 +1,211 @@
+@page "/insights"
+
+<PageTitle>Insights Dashboard</PageTitle>
+
+<h1>Insights Dashboard</h1>
+<p class="hint">See where your money goes and track how model quality changes over time.</p>
+
+<div class="panel">
+    <div class="actions">
+        <button class="action-btn" @onclick="LoadAsync" disabled="@_busy">Refresh Dashboard</button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice error">@_error</div>
+    }
+</div>
+
+<section class="panel">
+    <h2>What should I do next?</h2>
+    <p class="hint">Export your categorized data for budgeting tools, then continue reviewing uncertain rows to improve quality.</p>
+    <div class="actions">
+        <a class="action-btn" href="@ApiClient.GetExportCategorizedCsvUrl(includeUncategorized: false)" target="_blank" rel="noopener noreferrer">Export Categorized CSV</a>
+        <a class="action-btn ghost" href="/transactions">Review Transactions</a>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Monthly Spend by Category</h2>
+    @if (_latestMonthData.Count == 0)
+    {
+        <p>No monthly spend data available.</p>
+    }
+    else
+    {
+        <p>Latest month: @_latestMonthData[0].Month.ToString("yyyy-MM")</p>
+        <div class="chart-list">
+            @foreach (var item in _latestMonthData.OrderByDescending(x => x.Total))
+            {
+                <div class="chart-item">
+                    <span>@item.Category</span>
+                    <strong>@item.Total.ToString("C0")</strong>
+                    <div class="bar-track"><div class="bar-fill" style="width:@GetWidth(item.Total, _maxMonthlyTotal)%"></div></div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+<section class="panel">
+    <h2>Top Merchants</h2>
+    @if (_topMerchants.Count == 0)
+    {
+        <p>No merchant data yet.</p>
+    }
+    else
+    {
+        <div class="chart-list">
+            @foreach (var merchant in _topMerchants)
+            {
+                <div class="chart-item">
+                    <span>@merchant.Merchant</span>
+                    <strong>@merchant.Total.ToString("C0")</strong>
+                    <div class="bar-track"><div class="bar-fill alt" style="width:@GetWidth(merchant.Total, _maxMerchantTotal)%"></div></div>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+<section class="panel">
+    <h2>Unusual Spending Alerts</h2>
+    <div class="table-wrap">
+        <table class="data-table compact">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th>Category</th>
+                    <th>Amount</th>
+                    <th>Threshold</th>
+                    <th>Severity</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_unusualSpend.Count == 0)
+                {
+                    <tr><td colspan="6">No unusual spending detected.</td></tr>
+                }
+                else
+                {
+                    @foreach (var item in _unusualSpend.Take(25))
+                    {
+                        <tr>
+                            <td>@item.Date.ToString("yyyy-MM-dd")</td>
+                            <td>@item.Description</td>
+                            <td>@item.Category</td>
+                            <td>@item.Amount.ToString("C")</td>
+                            <td>@item.Threshold.ToString("C")</td>
+                            <td>@item.Severity.ToString("F2")x</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Model Performance Over Time</h2>
+    @if (_modelQuality.Count == 0)
+    {
+        <p>No trained models available.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="data-table compact">
+                <thead>
+                    <tr>
+                        <th>Version</th>
+                        <th>Trained</th>
+                        <th>Micro</th>
+                        <th>Macro</th>
+                        <th>LogLoss</th>
+                        <th>Rows</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _modelQuality)
+                    {
+                        <tr>
+                            <td>@item.Version @(item.IsActive ? "(Active)" : string.Empty)</td>
+                            <td>@item.TrainedAt.ToLocalTime().ToString("g")</td>
+                            <td>@item.MicroAccuracy.ToString("P2")</td>
+                            <td>@item.MacroAccuracy.ToString("P2")</td>
+                            <td>@item.LogLoss.ToString("F4")</td>
+                            <td>@item.TrainingRowCount</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private readonly List<MonthlySpendItem> _monthlySpend = [];
+    private readonly List<MonthlySpendItem> _latestMonthData = [];
+    private readonly List<MerchantSpendItem> _topMerchants = [];
+    private readonly List<UnusualSpendItem> _unusualSpend = [];
+    private readonly List<ModelQualityItem> _modelQuality = [];
+
+    private bool _busy;
+    private string? _error;
+    private double _maxMonthlyTotal = 1;
+    private double _maxMerchantTotal = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        _error = null;
+
+        try
+        {
+            var monthly = await ApiClient.GetMonthlySpendByCategoryAsync();
+            var merchants = await ApiClient.GetTopMerchantsAsync(10);
+            var unusual = await ApiClient.GetUnusualSpendAsync();
+            var quality = await ApiClient.GetModelQualityAsync();
+
+            _monthlySpend.Clear();
+            _monthlySpend.AddRange(monthly.OrderBy(x => x.Month));
+
+            _latestMonthData.Clear();
+            var latestMonth = _monthlySpend.Select(x => x.Month).DefaultIfEmpty().Max();
+            _latestMonthData.AddRange(_monthlySpend.Where(x => x.Month == latestMonth));
+            _maxMonthlyTotal = Math.Max(1d, _latestMonthData.Select(x => x.Total).DefaultIfEmpty(1d).Max());
+
+            _topMerchants.Clear();
+            _topMerchants.AddRange(merchants.OrderByDescending(x => x.Total));
+            _maxMerchantTotal = Math.Max(1d, _topMerchants.Select(x => x.Total).DefaultIfEmpty(1d).Max());
+
+            _unusualSpend.Clear();
+            _unusualSpend.AddRange(unusual.OrderByDescending(x => x.Severity));
+
+            _modelQuality.Clear();
+            _modelQuality.AddRange(quality.OrderByDescending(x => x.TrainedAt));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string GetWidth(double value, double max)
+    {
+        var pct = max <= 0 ? 0 : (value / max) * 100d;
+        return Math.Clamp(pct, 2d, 100d).ToString("F2", CultureInfo.InvariantCulture);
+    }
+}

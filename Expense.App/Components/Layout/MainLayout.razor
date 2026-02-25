@@ -1,0 +1,26 @@
+@inherits LayoutComponentBase
+
+<div class="page">
+    <aside class="sidebar">
+        <NavMenu />
+    </aside>
+
+    <main>
+        <header class="top-row">
+            <div>
+                <p class="breadcrumb">Expense Assistant</p>
+                <p class="breadcrumb-sub">Import, review, and categorize your spending in one place.</p>
+            </div>
+        </header>
+
+        <article class="content">
+            @Body
+        </article>
+    </main>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    Unhandled UI exception.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">x</span>
+</div>

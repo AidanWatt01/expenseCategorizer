@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Expense.Api/Expense.Api.csproj" />
+  <Project Path="Expense.App/Expense.App.csproj" />
+  <Project Path="Expense.Data/Expense.Data.csproj" />
+  <Project Path="Expense.ML/Expense.ML.csproj" />
+  <Project Path="Expense.Tests/Expense.Tests.csproj" />
+</Solution>

@@ -1,0 +1,74 @@
+@page "/"
+
+<PageTitle>Expense Categorizer</PageTitle>
+
+<div class="hero">
+    <div>
+        <p class="eyebrow">Smart Expense Tracking</p>
+        <h1>Keep your transactions organized</h1>
+        <p class="hero-copy">
+            Upload your bank CSV, review suggestions, and confirm categories quickly.
+        </p>
+    </div>
+    <div class="hero-actions">
+        <a class="action-btn" href="/import">Upload CSV</a>
+        <a class="action-btn ghost" href="/transactions">Review Queue</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="notice error">@_error</div>
+}
+
+<div class="kpi-grid">
+    <section class="kpi-card">
+        <h3>Total Transactions</h3>
+        <p>@(_metrics?.TotalTransactionCount ?? 0)</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Categorized</h3>
+        <p>@(_metrics?.LabeledTransactionCount ?? 0)</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Model Accuracy</h3>
+        <p>@(_metrics?.LatestModel is null ? "-" : _metrics.LatestModel.MicroAccuracy.ToString("P1"))</p>
+    </section>
+    <section class="kpi-card">
+        <h3>Active Model</h3>
+        <p>@(_activeModelVersion ?? "None")</p>
+    </section>
+</div>
+
+<section class="flow-section">
+    <h2>Suggested Workflow</h2>
+    <ol>
+        <li><a href="/import">Import CSV</a> and check the preview.</li>
+        <li><a href="/transactions">Review transactions</a> and confirm categories.</li>
+        <li><a href="/training">Train categories</a> after you label enough rows.</li>
+        <li><a href="/playground">Try prediction</a> on a single transaction.</li>
+        <li><a href="/insights">View insights</a> to understand spending patterns.</li>
+    </ol>
+</section>
+
+@code {
+    [Inject] public ExpenseApiClient ApiClient { get; set; } = null!;
+
+    private LatestModelMetricsResponse? _metrics;
+    private string? _activeModelVersion;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _metrics = await ApiClient.GetModelMetricsAsync();
+            var versions = await ApiClient.GetModelVersionsAsync();
+            _activeModelVersion = versions.FirstOrDefault(v => v.IsActive)?.Version;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

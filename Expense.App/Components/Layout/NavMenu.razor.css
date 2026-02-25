@@ -1,0 +1,91 @@
+.navbar-toggler {
+    appearance: none;
+    cursor: pointer;
+    width: 3.2rem;
+    height: 2.5rem;
+    color: white;
+    position: absolute;
+    top: 0.5rem;
+    right: 0.9rem;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 0.6rem;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.navbar-toggler:checked {
+    background-color: rgba(255, 255, 255, 0.3);
+}
+
+.top-row {
+    min-height: 3.5rem;
+}
+
+.navbar-brand-wrap {
+    padding-top: 0.5rem;
+}
+
+.navbar-brand {
+    color: #f4f6f2;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 1.2rem;
+    letter-spacing: 0.03em;
+    text-decoration: none;
+}
+
+.nav-item {
+    font-size: 0.95rem;
+    padding-bottom: 0.2rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+}
+
+.nav-item:first-of-type {
+    padding-top: 0.8rem;
+}
+
+.nav-column {
+    display: flex;
+    flex-direction: column;
+}
+
+.nav-item ::deep .nav-link {
+    color: #d5e3e8;
+    border: none;
+    border-radius: 0.6rem;
+    height: 2.8rem;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    font-family: "Space Grotesk", sans-serif;
+}
+
+.nav-item ::deep a.active {
+    background: linear-gradient(90deg, rgba(224, 122, 47, 0.28), rgba(31, 122, 140, 0.24));
+    color: #fff;
+}
+
+.nav-item ::deep .nav-link:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+.nav-scrollable {
+    display: none;
+}
+
+.navbar-toggler:checked ~ .nav-scrollable {
+    display: block;
+}
+
+@media (min-width: 641px) {
+    .navbar-toggler {
+        display: none;
+    }
+
+    .nav-scrollable {
+        display: block;
+        height: calc(100vh - 3.5rem);
+        overflow-y: auto;
+        padding-right: 0.4rem;
+    }
+}
