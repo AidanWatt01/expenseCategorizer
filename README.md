@@ -111,20 +111,3 @@ dotnet run --project Expense.App
 dotnet test ExpenseCategorizer.slnx
 ```
 
-## Screenshots/GIFs
-
-Add portfolio screenshots under [screenshots/](screenshots/).
-
-Recommended captures:
-
-- CSV import preview and one-click import
-- transaction labeling table + filters
-- model training response with metrics/confusion matrix
-- single prediction (`/api/predict`) with top 3 probabilities
-- insights endpoints visualized in charts
-
-## Notes
-
-- SQLite DB file defaults to `expense.db` (or `expense.dev.db` in Development).
-- Model artifacts are saved in `Expense.Api/models/`.
-- API is intentionally front-end agnostic so you can pair it with Blazor or React.
